@@ -2,6 +2,7 @@ from dataclasses import dataclass
 from enum import Enum
 
 
+# Usamos Enum para tener una lista fija de los 4 estados posibles de un proceso
 class Estado(Enum):
     NUEVO = "Nuevo"
     LISTO = "Listo"
@@ -9,26 +10,28 @@ class Estado(Enum):
     TERMINADO = "Terminado"
 
 
-# @dataclass crea automáticamente la clase y el __init__.
-# Es importante porque reduce código repetitivo y facilita leer qué datos tiene cada proceso.
+# Con @dataclass nos ahorramos escribir el __init__ a mano y queda claro
+# k datos tiene cada proceso que va a pasar por el simulador
 @dataclass
 class Proceso:
-    nombre: str                  # "P1", "P2"
-    llegada: int                 # En qué segundo llega el proceso
-    duracion: int                # Cuántos segundos necesita usar la CPU (ráfaga)
-    prioridad: int = 0           # Se usará en el algoritmo de Prioridades (0 por defecto)
+    nombre: str                  # "P1", "P2" ...
+    llegada: int                 # tiempo en la que llega a la cola
+    duracion: int                # tiempo de CPU necesita para terminar (rafaga)
+    prioridad: int = 0           # Lo dejamos en 0 por defecto para los algoritmos que no lo usan
     estado: Estado = Estado.NUEVO
 
-    # Estos valores se llenan solos cuando corre la simulación.
-    # Se inicializan en 0 o None porque todavía no sabemos el resultado antes de simular.
-    restante: int = 0            # Cuánto tiempo le falta para terminar (útil en Round Robin)
-    inicio: int | None = None    # Segundo en que empezó a ejecutarse por primera vez
-    fin: int | None = None       # Segundo en que terminó por completo
-    espera: int = 0              # Cuánto tiempo estuvo esperando sin usar la CPU
-    retorno: int = 0             # Tiempo total desde que llegó hasta que terminó
+    # Estos campos se van llenando mientras corre la simulacion:
+    restante: int = 0            # cuanto le falta por ejecutarse (clave para Round Robin)
+    inicio: int | None = None    # la primera vez que toca la CPU
 
-    # __post_init__ corre automáticamente justo después de crear el Proceso.
-    # Es importante para proteger el simulador de datos inválidos (ej. duraciones negativas).
+    # Metricas por proceso 
+    tf: int | None = None        # TF: Tiempo de Finalizacion (cuándo termina)
+    ttr: int = 0                 # TTR: Tiempo de Retorno (TF - llegada)
+    te: int = 0                  # TE: Tiempo de Espera (TTR - duracion)
+    tr: int = 0                  # TR: Tiempo de Respuesta (inicio - llegada)
+
+    # Esto corre automaticamente apenas se crea un Proceso
+    # Lo pusimos para frenar de una vez si alguien mete datos invalidos, como una rafaga de 0 o negativa
     def __post_init__(self):
         if self.llegada < 0:
             raise ValueError(f"La llegada de {self.nombre} no puede ser negativa.")
@@ -37,13 +40,14 @@ class Proceso:
         self.restante = self.duracion
 
 
-# Guarda toda la respuesta final de un algoritmo en un solo paquete.
-# Es importante porque así la interfaz gráfica (GUI) y las pruebas reciben siempre el mismo formato.
+# Esta clase es la caja donde metemos todo lo que devolvió un algoritmo
+# Aqui SI van las metricas del sistema
 @dataclass
 class Resultado:
-    algoritmo: str               # Nombre del algoritmo (ej: "FCFS")
-    procesos: list[Proceso]      # Lista de procesos ya con sus tiempos calculados
-    gantt: list[tuple]           # Pasos en orden: (nombre, inicio, duracion) para dibujar el gráfico
-    espera_promedio: float       # Promedio de espera de todos los procesos
-    retorno_promedio: float      # Promedio de retorno de todos los procesos
-    uso_cpu: float               # Porcentaje del tiempo en que la CPU estuvo trabajando
+    algoritmo: str               # "FCFS", "SJF" ...
+    procesos: list[Proceso]      # Lista de procesos ya terminados con sus metricas propias
+    gantt: list[tuple]           # Bloques (nombre, inicio, duracion) listos para dibujar el Gantt
+    ttr_promedio: float          # m_sistema1: promedio de TTR
+    te_promedio: float           # m_sistema2: promedio de TE (waiting time)
+    uso_cpu: float               # m_sistema3: % del tiempo en que la CPU trabajo
+    throughput: float            # m_sistema4: procesos terminados por unidad de tiempo
