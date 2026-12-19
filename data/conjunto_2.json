@@ -1,7 +1,7 @@
 [
-    {"nombre": "P1", "llegada": 10, "duracion": 10, "prioridad": 2},
+    {"nombre": "P1", "llegada": 0, "duracion": 10, "prioridad": 2},
     {"nombre": "P2", "llegada": 2, "duracion": 3, "prioridad": 1},
-    {"nombre": "P3", "llegada": 14, "duracion": 16, "prioridad": 13},
-    {"nombre": "P4", "llegada": 16, "duracion": 1, "prioridad": 1},
-    {"nombre": "P5", "llegada": 18, "duracion": 14, "prioridad": 2}
+    {"nombre": "P3", "llegada": 4, "duracion": 6, "prioridad": 3},
+    {"nombre": "P4", "llegada": 6, "duracion": 1, "prioridad": 1},
+    {"nombre": "P5", "llegada": 8, "duracion": 4, "prioridad": 2}
 ]
