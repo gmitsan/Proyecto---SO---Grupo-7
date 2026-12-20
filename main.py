@@ -1,24 +1,26 @@
-import argparse
-import sys
-import tkinter as tk
-from pathlib import Path
+import argparse  # Parseo de argumentos de línea de comandos (--cli, --archivo, etc.)
+import sys  # Salida con código de estado vía sys.exit
+import tkinter as tk  # Ventana principal para la interfaz gráfica
+from pathlib import Path  # Manejo multiplataforma de rutas
 
-from fcfs import FCFS
-from file_handler import CARPETA_DATA, cargar_procesos
-from gui import SimuladorGUI
-from models import Proceso, Resultado
-from priority import Prioridades
-from round_robin import RoundRobin
+from fcfs import FCFS  # Planificador FIFO sin desalojo
+from file_handler import CARPETA_DATA, cargar_procesos  # Carpeta por defecto y lector JSON/CSV
+from gui import SimuladorGUI  # Interfaz gráfica de usuario
+from models import Proceso, Resultado  # Estructuras de datos de entrada y salida
+from priority import Prioridades  # Planificador por prioridades
+from round_robin import RoundRobin  # Planificador circular por quantum
 
-from sjf import SJF
+from sjf import SJF  # Planificador por menor ráfaga
 
-from tabulate import tabulate
+from tabulate import tabulate  # Formateo de tablas en consola
 
 
+# Resuelve la carpeta data/ como fallback al buscar archivos en --cli
 CARPETA_DATOS = Path(CARPETA_DATA) if CARPETA_DATA else Path(__file__).resolve().parent / "data"
 
 
 def _resolver_archivo_data(ruta_str: str) -> Path:
+    # Usa la ruta tal cual si existe; si no, busca el nombre dentro de data/
     candidata = Path(ruta_str)
     if candidata.exists():
         return candidata
@@ -29,6 +31,7 @@ def _resolver_archivo_data(ruta_str: str) -> Path:
 
 
 def _construir_algoritmos(quantum: int, apropiativo: bool) -> dict[str, object]:
+    # Instancia los algoritmos disponibles con los parámetros de consola
     algoritmos: dict[str, object] = {
         "fcfs": FCFS(),
         "rr": RoundRobin(quantum=quantum),
@@ -40,6 +43,7 @@ def _construir_algoritmos(quantum: int, apropiativo: bool) -> dict[str, object]:
 
 
 def _gantt_textual(resultado: Resultado) -> str:
+    # Convierte bloques (nombre, inicio, duracion) en una línea legible
     if not resultado.gantt:
         return "(sin bloques)"
     return " | ".join(
@@ -49,6 +53,7 @@ def _gantt_textual(resultado: Resultado) -> str:
 
 
 def _imprimir_tabla_procesos(resultado: Resultado) -> None:
+    # Imprime métricas por proceso, Gantt textual y promedios globales
     filas = [
         [
             p.nombre,
@@ -78,6 +83,7 @@ def _imprimir_tabla_procesos(resultado: Resultado) -> None:
 
 
 def ejecutar_cli(args: argparse.Namespace) -> int:
+    # Valida la entrada y ejecuta uno o todos los algoritmos en consola
     if not args.archivo:
         print("Error: en modo --cli debes indicar --archivo <ruta|nombre_en_data>.")
         return 1
@@ -87,6 +93,7 @@ def ejecutar_cli(args: argparse.Namespace) -> int:
     algoritmos = _construir_algoritmos(args.quantum, args.apropiativo)
 
     if args.comparar:
+        # Corre todos los algoritmos y muestra ranking por menor TE (desempate por TTR)
         resultados: list[Resultado] = []
         for alg in algoritmos.values():
             res = alg.simular(procesos)
@@ -117,6 +124,7 @@ def ejecutar_cli(args: argparse.Namespace) -> int:
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    # Define las opciones CLI compatibles con el simulador
     parser = argparse.ArgumentParser(description="Simulador de Planificación de CPU - Grupo 7")
     parser.add_argument("--cli", action="store_true", help="Ejecuta en modo consola.")
     parser.add_argument("--archivo", type=str, help="Ruta o nombre de archivo .csv/.json (busca en data/).")
@@ -128,6 +136,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 
 def main() -> int:
+    # Abre la GUI por defecto (ideal para run.bat) o delega al modo --cli
     args = parse_args()
     if args.cli:
         return ejecutar_cli(args)
