@@ -136,7 +136,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 
 def main() -> int:
-    # Abre la GUI por defecto (ideal para run.bat) o delega al modo --cli
+    #para ejecutar algun algoritmo por terminal: .\.venv\Scripts\python.exe main.py --cli --archivo conjunto_1.json --algoritmo fcfs
+    #por defecti cib gui es .\run.bat
     args = parse_args()
     if args.cli:
         return ejecutar_cli(args)
