@@ -1,5 +1,3 @@
-import csv
-import json
 from pathlib import Path
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
@@ -7,66 +5,80 @@ from tkinter import filedialog, messagebox, ttk
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 from matplotlib.figure import Figure
 
+from file_handler import CARPETA_DATA, cargar_procesos, guardar_procesos
 from models import Proceso, Resultado
 
-try:
-    from fcfs import FCFS
-except ImportError:
-    FCFS = None
+from fcfs import FCFS
+from sjf import SJF
+from round_robin import RoundRobin
+from priority import Prioridades
 
-try:
-    from sjf import SJF
-except ImportError:
-    SJF = None
 
-try:
-    from round_robin import RoundRobin
-except ImportError:
-    RoundRobin = None
 
-try:
-    from priority import Prioridades
-except ImportError:
-    Prioridades = None
+CARPETA_DATOS = Path(CARPETA_DATA) if CARPETA_DATA else Path(__file__).resolve().parent / "data"
 
 
 class SimuladorGUI:
     def __init__(self, root: tk.Tk):
         self.root = root
-        self.root.title("Simulador de Planificación de CPU - Grupo 7")
-        self.root.geometry("1200x760")
+        self.root.title("Simulador de Planificación de CPU - Grupo 7 (UCAB)")
+        self.root.geometry("1280x800")
 
         self.procesos_base: list[Proceso] = []
+        self.indice_edicion: int | None = None
         self._construir_interfaz()
 
     def _construir_interfaz(self):
         paned = ttk.PanedWindow(self.root, orient=tk.HORIZONTAL)
         paned.pack(fill=tk.BOTH, expand=True, padx=8, pady=8)
 
-        frame_izq = ttk.Frame(paned, width=330)
+        frame_izq = ttk.Frame(paned, width=350)
         frame_der = ttk.Frame(paned)
         paned.add(frame_izq, weight=1)
         paned.add(frame_der, weight=3)
 
-        # --- PANEL IZQUIERDO: ENTRADA Y CONFIGURACIÓN ---
-        lf_carga = ttk.LabelFrame(frame_izq, text="1. Carga de Procesos", padding=8)
+        # --- A. PANEL DE CONTROL: PROCESOS ---
+        lf_carga = ttk.LabelFrame(frame_izq, text="1. Procesos (Manual / data/)", padding=8)
         lf_carga.pack(fill=tk.X, pady=(0, 8))
 
-        ttk.Button(lf_carga, text="Cargar JSON / CSV", command=self.cargar_archivo).pack(fill=tk.X, pady=2)
-        ttk.Button(lf_carga, text="Limpiar Lista", command=self.limpiar_procesos).pack(fill=tk.X, pady=2)
+        fila_arch = ttk.Frame(lf_carga)
+        fila_arch.pack(fill=tk.X, pady=2)
+        ttk.Button(fila_arch, text="Cargar JSON/CSV", command=self.cargar_archivo).pack(
+            side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 2)
+        )
+        ttk.Button(fila_arch, text="Guardar Lista", command=self.guardar_archivo).pack(
+            side=tk.LEFT, fill=tk.X, expand=True, padx=(2, 0)
+        )
 
         frm_manual = ttk.Frame(lf_carga)
         frm_manual.pack(fill=tk.X, pady=(6, 0))
-        self.entries = {}
+        self.entries: dict[str, ttk.Entry] = {}
         for idx, campo in enumerate(["nombre", "llegada", "duracion", "prioridad"]):
             ttk.Label(frm_manual, text=f"{campo.capitalize()}:").grid(row=idx, column=0, sticky=tk.W, pady=2)
-            ent = ttk.Entry(frm_manual, width=15)
+            ent = ttk.Entry(frm_manual, width=16)
             ent.grid(row=idx, column=1, sticky=tk.EW, pady=2, padx=(4, 0))
             self.entries[campo] = ent
 
-        ttk.Button(lf_carga, text="Agregar Proceso", command=self.agregar_proceso_manual).pack(fill=tk.X, pady=(6, 0))
+        fila_btn = ttk.Frame(lf_carga)
+        fila_btn.pack(fill=tk.X, pady=(6, 0))
+        self.btn_guardar_proc = ttk.Button(
+            fila_btn, text="Agregar Proceso", command=self.guardar_proceso_manual
+        )
+        self.btn_guardar_proc.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 2))
+        ttk.Button(fila_btn, text="Cancelar Ed.", command=self.cancelar_edicion).pack(
+            side=tk.LEFT, padx=(2, 0)
+        )
 
-        # Selección de algoritmo
+        fila_lista = ttk.Frame(lf_carga)
+        fila_lista.pack(fill=tk.X, pady=(4, 0))
+        ttk.Button(fila_lista, text="Eliminar Seleccionado", command=self.eliminar_seleccionado).pack(
+            side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 2)
+        )
+        ttk.Button(fila_lista, text="Limpiar Lista", command=self.limpiar_procesos).pack(
+            side=tk.LEFT, fill=tk.X, expand=True, padx=(2, 0)
+        )
+
+        # --- A. PANEL DE CONTROL: ALGORITMO Y PARÁMETROS ---
         lf_alg = ttk.LabelFrame(frame_izq, text="2. Algoritmo y Parámetros", padding=8)
         lf_alg.pack(fill=tk.X, pady=(0, 8))
 
@@ -77,8 +89,8 @@ class SimuladorGUI:
                 "FCFS",
                 "SJF",
                 "Round Robin",
-                "Prioridades (No Apropiativo)",
-                "Prioridades (Apropiativo)",
+                "Prioridades (Sin desalojo)",
+                "Prioridades (Con desalojo)",
             ],
             state="readonly",
         )
@@ -90,12 +102,18 @@ class SimuladorGUI:
         self.spin_quantum.set(2)
         self.spin_quantum.pack(fill=tk.X, pady=(2, 8))
 
-        ttk.Button(lf_alg, text="▶ Ejecutar Simulación", command=self.ejecutar_simulacion).pack(fill=tk.X, pady=2)
-        ttk.Button(lf_alg, text="📊 Comparar Todos", command=self.comparar_todos).pack(fill=tk.X, pady=2)
-        ttk.Button(lf_alg, text="💾 Exportar Gráficos (PNG)", command=self.exportar_graficos).pack(fill=tk.X, pady=2)
+        ttk.Button(lf_alg, text="▶ Ejecutar Simulación", command=self.ejecutar_simulacion).pack(
+            fill=tk.X, pady=2
+        )
+        ttk.Button(lf_alg, text="📊 Comparar Todos", command=self.comparar_todos).pack(
+            fill=tk.X, pady=2
+        )
+        ttk.Button(lf_alg, text="💾 Exportar Gráficos (PNG)", command=self.exportar_graficos).pack(
+            fill=tk.X, pady=2
+        )
 
-        # Resumen de métricas globales
-        lf_resumen = ttk.LabelFrame(frame_izq, text="3. Métricas Globales", padding=8)
+        # --- C. PANEL DE RESULTADOS: MÉTRICAS GLOBALES Y CONCLUSIÓN ---
+        lf_resumen = ttk.LabelFrame(frame_izq, text="3. Métricas del Sistema y Conclusión", padding=8)
         lf_resumen.pack(fill=tk.BOTH, expand=True)
 
         self.lbl_espera = ttk.Label(lf_resumen, text="Espera Promedio (TE): --", font=("Segoe UI", 10, "bold"))
@@ -104,22 +122,38 @@ class SimuladorGUI:
         self.lbl_retorno.pack(anchor=tk.W, pady=2)
         self.lbl_cpu = ttk.Label(lf_resumen, text="Uso de CPU: --", font=("Segoe UI", 10, "bold"))
         self.lbl_cpu.pack(anchor=tk.W, pady=2)
+        self.lbl_throughput = ttk.Label(lf_resumen, text="Throughput: --", font=("Segoe UI", 10, "bold"))
+        self.lbl_throughput.pack(anchor=tk.W, pady=2)
 
         self.txt_conclusion = tk.Text(lf_resumen, height=6, wrap=tk.WORD, state=tk.DISABLED)
         self.txt_conclusion.pack(fill=tk.BOTH, expand=True, pady=(6, 0))
 
-        # --- PANEL DERECHO: TABLA Y PESTAÑAS VISUALES ---
-        columnas = ("nombre", "llegada", "duracion", "prioridad", "inicio", "fin", "espera", "retorno")
+        # --- PANEL DERECHO: TABLA DE PROCESOS Y PESTAÑAS ---
+        columnas = ("nombre", "llegada", "duracion", "prioridad", "inicio", "tf", "te", "ttr", "tr", "estado")
         self.tree = ttk.Treeview(frame_der, columns=columnas, show="headings", height=8)
+        anchos = {
+            "nombre": 75,
+            "llegada": 75,
+            "duracion": 80,
+            "prioridad": 75,
+            "inicio": 75,
+            "tf": 70,
+            "te": 70,
+            "ttr": 70,
+            "tr": 70,
+            "estado": 105,
+        }
         for col in columnas:
-            self.tree.heading(col, text=col.capitalize())
-            self.tree.column(col, width=90, anchor=tk.CENTER)
+            titulo = col.upper() if col in ("tf", "te", "ttr", "tr") else col.capitalize()
+            self.tree.heading(col, text=titulo)
+            self.tree.column(col, width=anchos[col], anchor=tk.CENTER)
         self.tree.pack(fill=tk.X, pady=(0, 8))
+        self.tree.bind("<<TreeviewSelect>>", self._on_seleccionar_proceso)
 
         self.notebook = ttk.Notebook(frame_der)
         self.notebook.pack(fill=tk.BOTH, expand=True)
 
-        # Pestaña 1: Gantt Gráfico y Textual
+        # Pestaña 1: Gantt Gráfico + Textual
         tab_gantt = ttk.Frame(self.notebook)
         self.notebook.add(tab_gantt, text="Diagrama de Gantt")
 
@@ -131,21 +165,60 @@ class SimuladorGUI:
         self.txt_gantt = tk.Text(tab_gantt, height=4, font=("Consolas", 10))
         self.txt_gantt.pack(fill=tk.X, padx=4, pady=4)
 
-        # Pestaña 2: Gráfico Comparativo
+        # Pestaña 2: Tabla Comparativa + Gráfico de Barras
         tab_comp = ttk.Frame(self.notebook)
         self.notebook.add(tab_comp, text="Comparativa de Algoritmos")
 
-        self.fig_comp = Figure(figsize=(8, 3.5), dpi=100)
+        cols_comp = ("algoritmo", "te_prom", "ttr_prom", "uso_cpu", "throughput")
+        self.tree_comp = ttk.Treeview(tab_comp, columns=cols_comp, show="headings", height=5)
+        titulos_comp = {
+            "algoritmo": "Algoritmo",
+            "te_prom": "TE Promedio",
+            "ttr_prom": "TTR Promedio",
+            "uso_cpu": "Uso CPU (%)",
+            "throughput": "Throughput",
+        }
+        for col in cols_comp:
+            self.tree_comp.heading(col, text=titulos_comp[col])
+            self.tree_comp.column(col, width=140, anchor=tk.CENTER)
+        self.tree_comp.pack(fill=tk.X, padx=4, pady=(4, 6))
+
+        self.fig_comp = Figure(figsize=(8, 3.2), dpi=100)
         self.ax_comp = self.fig_comp.add_subplot(111)
         self.canvas_comp = FigureCanvasTkAgg(self.fig_comp, master=tab_comp)
         self.canvas_comp.get_tk_widget().pack(fill=tk.BOTH, expand=True)
 
-    # --- LÓGICA DE DATOS ---
-    def agregar_proceso_manual(self):
+    # --- GESTIÓN DE PROCESOS ---
+    def _on_seleccionar_proceso(self, _event=None):
+        sel = self.tree.selection()
+        if not sel:
+            return
+        idx = self.tree.index(sel[0])
+        if idx >= len(self.procesos_base):
+            return
+        p = self.procesos_base[idx]
+        self.indice_edicion = idx
+        self.entries["nombre"].delete(0, tk.END)
+        self.entries["nombre"].insert(0, p.nombre)
+        self.entries["llegada"].delete(0, tk.END)
+        self.entries["llegada"].insert(0, str(p.llegada))
+        self.entries["duracion"].delete(0, tk.END)
+        self.entries["duracion"].insert(0, str(p.duracion))
+        self.entries["prioridad"].delete(0, tk.END)
+        self.entries["prioridad"].insert(0, str(p.prioridad))
+        self.btn_guardar_proc.config(text="Actualizar Proceso")
+
+    def cancelar_edicion(self):
+        self.indice_edicion = None
+        self.btn_guardar_proc.config(text="Agregar Proceso")
+        for ent in self.entries.values():
+            ent.delete(0, tk.END)
+
+    def guardar_proceso_manual(self):
         try:
             nombre = self.entries["nombre"].get().strip()
             if not nombre:
-                raise ValueError("El nombre del proceso es obligatorio.")
+                raise ValueError("El nombre/ID del proceso es obligatorio.")
             prioridad_raw = self.entries["prioridad"].get().strip()
             p = Proceso(
                 nombre=nombre,
@@ -153,58 +226,70 @@ class SimuladorGUI:
                 duracion=int(self.entries["duracion"].get()),
                 prioridad=int(prioridad_raw) if prioridad_raw else 0,
             )
-            self.procesos_base.append(p)
+            if self.indice_edicion is not None and self.indice_edicion < len(self.procesos_base):
+                self.procesos_base[self.indice_edicion] = p
+            else:
+                self.procesos_base.append(p)
+            self.cancelar_edicion()
             self._refrescar_tabla_procesos(self.procesos_base)
-            for ent in self.entries.values():
-                ent.delete(0, tk.END)
         except ValueError as e:
             messagebox.showerror("Dato inválido", str(e))
 
+    def eliminar_seleccionado(self):
+        sel = self.tree.selection()
+        if not sel:
+            messagebox.showinfo("Sin selección", "Selecciona un proceso en la tabla para eliminar.")
+            return
+        idx = self.tree.index(sel[0])
+        if idx < len(self.procesos_base):
+            self.procesos_base.pop(idx)
+            self.cancelar_edicion()
+            self._refrescar_tabla_procesos(self.procesos_base)
+
     def cargar_archivo(self):
-        ruta = filedialog.askopenfilename(filetypes=[("JSON/CSV", "*.json *.csv")])
+        CARPETA_DATOS.mkdir(parents=True, exist_ok=True)
+        ruta = filedialog.askopenfilename(
+            initialdir=str(CARPETA_DATOS),
+            title="Seleccionar archivo de procesos (data/)",
+            filetypes=[("JSON/CSV", "*.json *.csv"), ("JSON", "*.json"), ("CSV", "*.csv")],
+        )
         if not ruta:
             return
-        path = Path(ruta)
         try:
-            nuevos: list[Proceso] = []
-            if path.suffix.lower() == ".json":
-                datos = json.loads(path.read_text(encoding="utf-8"))
-                for d in datos:
-                    nuevos.append(
-                        Proceso(
-                            d["nombre"],
-                            int(d["llegada"]),
-                            int(d["duracion"]),
-                            int(d.get("prioridad", 0)),
-                        )
-                    )
-            elif path.suffix.lower() == ".csv":
-                with path.open(encoding="utf-8", newline="") as f:
-                    for row in csv.DictReader(f):
-                        nuevos.append(
-                            Proceso(
-                                row["nombre"],
-                                int(row["llegada"]),
-                                int(row["duracion"]),
-                                int(row.get("prioridad", 0) or 0),
-                            )
-                        )
-            self.procesos_base = nuevos
+            self.procesos_base = cargar_procesos(Path(ruta))
+            self.cancelar_edicion()
             self._refrescar_tabla_procesos(self.procesos_base)
         except Exception as e:
             messagebox.showerror("Error al cargar", f"No se pudo leer el archivo:\n{e}")
 
+    def guardar_archivo(self):
+        if not self.procesos_base:
+            messagebox.showwarning("Sin procesos", "No hay procesos para guardar.")
+            return
+        CARPETA_DATOS.mkdir(parents=True, exist_ok=True)
+        ruta = filedialog.asksaveasfilename(
+            initialdir=str(CARPETA_DATOS),
+            defaultextension=".json",
+            filetypes=[("JSON", "*.json"), ("CSV", "*.csv")],
+        )
+        if not ruta:
+            return
+        try:
+            guardar_procesos(self.procesos_base, Path(ruta))
+            messagebox.showinfo("Guardado", f"Procesos guardados en:\n{ruta}")
+        except Exception as e:
+            messagebox.showerror("Error al guardar", str(e))
+
     def limpiar_procesos(self):
         self.procesos_base.clear()
+        self.cancelar_edicion()
         self._refrescar_tabla_procesos([])
 
     def _refrescar_tabla_procesos(self, lista_procesos: list[Proceso]):
         for item in self.tree.get_children():
             self.tree.delete(item)
         for p in lista_procesos:
-            fin = getattr(p, "tf", getattr(p, "fin", "-"))
-            espera = getattr(p, "te", getattr(p, "espera", "-"))
-            retorno = getattr(p, "ttr", getattr(p, "retorno", "-"))
+            estado_txt = p.estado.value if hasattr(p.estado, "value") else str(p.estado)
             self.tree.insert(
                 "",
                 tk.END,
@@ -213,10 +298,12 @@ class SimuladorGUI:
                     p.llegada,
                     p.duracion,
                     p.prioridad,
-                    getattr(p, "inicio", "-"),
-                    "-" if fin is None else fin,
-                    "-" if espera is None else espera,
-                    "-" if retorno is None else retorno,
+                    "-" if p.inicio is None else p.inicio,
+                    "-" if p.tf is None else p.tf,
+                    p.te,
+                    p.ttr,
+                    p.tr,
+                    estado_txt,
                 ),
             )
 
@@ -226,7 +313,7 @@ class SimuladorGUI:
         self.txt_conclusion.insert(tk.END, texto)
         self.txt_conclusion.config(state=tk.DISABLED)
 
-    # --- CONEXIÓN CON ALGORITMOS Y RENDERIZADO ---
+    # --- ALGORITMOS Y RENDERIZADO ---
     def _instanciar_algoritmo(self, seleccion: str):
         if seleccion == "FCFS":
             if FCFS is None:
@@ -240,36 +327,25 @@ class SimuladorGUI:
             if RoundRobin is None:
                 raise ImportError("No se pudo importar RoundRobin desde round_robin.py")
             quantum = int(self.spin_quantum.get())
-            try:
-                return RoundRobin(quantum=quantum)
-            except TypeError:
-                return RoundRobin(quantum)
-        if seleccion in ("Prioridades (No Apropiativo)", "Prioridad"):
+            return RoundRobin(quantum=quantum)
+        if seleccion == "Prioridades (Sin desalojo)":
             if Prioridades is None:
                 raise ImportError("No se pudo importar Prioridades desde priority.py")
-            try:
-                return Prioridades(apropiativo=False)
-            except TypeError:
-                return Prioridades()
-        if seleccion == "Prioridades (Apropiativo)":
+            return Prioridades(apropiativo=False)
+        if seleccion == "Prioridades (Con desalojo)":
             if Prioridades is None:
                 raise ImportError("No se pudo importar Prioridades desde priority.py")
-            try:
-                return Prioridades(apropiativo=True)
-            except TypeError:
-                return Prioridades()
-        raise NotImplementedError(f"Conectar clase de {seleccion} cuando esté implementada.")
+            return Prioridades(apropiativo=True)
+        raise NotImplementedError(f"Algoritmo no soportado: {seleccion}")
 
     def ejecutar_simulacion(self):
         if not self.procesos_base:
-            messagebox.showwarning("Sin procesos", "Carga o agrega al menos un proceso.")
+            messagebox.showwarning("Sin procesos", "Carga un JSON/CSV desde data/ o agrega procesos.")
             return
         try:
             alg = self._instanciar_algoritmo(self.combo_alg.get())
             resultado: Resultado = alg.simular(self.procesos_base)
             self._mostrar_resultado(resultado)
-        except NotImplementedError as e:
-            messagebox.showinfo("Módulo pendiente", str(e))
         except Exception as e:
             messagebox.showerror("Error en simulación", str(e))
 
@@ -278,10 +354,10 @@ class SimuladorGUI:
         self.lbl_espera.config(text=f"Espera Promedio (TE): {res.te_promedio:.2f}")
         self.lbl_retorno.config(text=f"Retorno Promedio (TTR): {res.ttr_promedio:.2f}")
         self.lbl_cpu.config(text=f"Uso de CPU: {res.uso_cpu:.2f}%")
-        self._set_conclusion(
-            f"Algoritmo: {res.algoritmo} | Throughput: {getattr(res, 'throughput', 0.0):.4f} proc/u.t."
-        )
+        self.lbl_throughput.config(text=f"Throughput: {res.throughput:.4f} proc/u.t.")
+        self._set_conclusion(f"Simulación individual: {res.algoritmo}.")
         self._dibujar_gantt(res)
+        self.notebook.select(0)
 
     def _dibujar_gantt(self, res: Resultado):
         self.ax_gantt.clear()
@@ -292,12 +368,10 @@ class SimuladorGUI:
 
         ticks = set()
         gantt_texto = []
-        for bloque in res.gantt:
-            nombre, inicio, duracion = bloque
+        for nombre, inicio, duracion in res.gantt:
             fin = inicio + duracion
             ticks.update([inicio, fin])
             gantt_texto.append(f"[{inicio}]--{nombre}--[{fin}]")
-
             self.ax_gantt.broken_barh(
                 [(inicio, duracion)],
                 (10, 8),
@@ -305,19 +379,14 @@ class SimuladorGUI:
                 edgecolors="black",
             )
             self.ax_gantt.text(
-                inicio + duracion / 2,
-                14,
-                nombre,
-                ha="center",
-                va="center",
-                fontweight="bold",
-                fontsize=9,
+                inicio + duracion / 2, 14, nombre,
+                ha="center", va="center", fontweight="bold", fontsize=9,
             )
 
         self.ax_gantt.set_ylim(5, 25)
         self.ax_gantt.set_yticks([])
         self.ax_gantt.set_xticks(sorted(ticks))
-        self.ax_gantt.set_xlabel("Tiempo (unidades de CPU)")
+        self.ax_gantt.set_xlabel("Tiempo (unidades)")
         self.ax_gantt.set_title(f"Diagrama de Gantt - {res.algoritmo}")
         self.ax_gantt.grid(axis="x", linestyle="--", alpha=0.5)
         self.fig_gantt.tight_layout()
@@ -328,15 +397,15 @@ class SimuladorGUI:
 
     def comparar_todos(self):
         if not self.procesos_base:
-            messagebox.showwarning("Sin procesos", "Carga o agrega al menos un proceso.")
+            messagebox.showwarning("Sin procesos", "Carga un JSON/CSV desde data/ o agrega procesos.")
             return
 
         candidatos = [
             "FCFS",
             "SJF",
             "Round Robin",
-            "Prioridades (No Apropiativo)",
-            "Prioridades (Apropiativo)",
+            "Prioridades (Sin desalojo)",
+            "Prioridades (Con desalojo)",
         ]
         resultados: list[Resultado] = []
         omitidos: list[str] = []
@@ -349,8 +418,23 @@ class SimuladorGUI:
                 omitidos.append(nombre)
 
         if not resultados:
-            messagebox.showinfo("Sin algoritmos disponibles", "Ningún algoritmo pudo ejecutarse todavía.")
+            messagebox.showinfo("Sin algoritmos disponibles", "Ningún algoritmo pudo ejecutarse.")
             return
+
+        for item in self.tree_comp.get_children():
+            self.tree_comp.delete(item)
+        for r in resultados:
+            self.tree_comp.insert(
+                "",
+                tk.END,
+                values=(
+                    r.algoritmo,
+                    f"{r.te_promedio:.2f}",
+                    f"{r.ttr_promedio:.2f}",
+                    f"{r.uso_cpu:.2f}",
+                    f"{r.throughput:.4f}",
+                ),
+            )
 
         etiquetas = [r.algoritmo for r in resultados]
         te_vals = [r.te_promedio for r in resultados]
@@ -361,7 +445,6 @@ class SimuladorGUI:
         ancho = 0.36
         self.ax_comp.bar([i - ancho / 2 for i in x], te_vals, width=ancho, label="TE Promedio")
         self.ax_comp.bar([i + ancho / 2 for i in x], ttr_vals, width=ancho, label="TTR Promedio")
-
         self.ax_comp.set_xticks(x)
         self.ax_comp.set_xticklabels(etiquetas, rotation=15, ha="right")
         self.ax_comp.set_ylabel("Unidades de tiempo")
@@ -371,11 +454,15 @@ class SimuladorGUI:
         self.fig_comp.tight_layout()
         self.canvas_comp.draw()
 
-        mejor = min(resultados, key=lambda r: r.te_promedio)
-        nota = f"Menor TE promedio: {mejor.algoritmo} ({mejor.te_promedio:.2f})."
+        mejor_te = min(resultados, key=lambda r: (r.te_promedio, r.ttr_promedio))
+        conclusion = (
+            f"Mejor algoritmo para este caso: {mejor_te.algoritmo} "
+            f"(TE prom: {mejor_te.te_promedio:.2f}, TTR prom: {mejor_te.ttr_promedio:.2f}, "
+            f"CPU: {mejor_te.uso_cpu:.2f}%)."
+        )
         if omitidos:
-            nota += f" Omitidos: {', '.join(omitidos)}."
-        self._set_conclusion(nota)
+            conclusion += f" No disponibles: {', '.join(omitidos)}."
+        self._set_conclusion(conclusion)
         self.notebook.select(1)
 
     def exportar_graficos(self):
@@ -392,5 +479,5 @@ class SimuladorGUI:
 
 if __name__ == "__main__":
     root = tk.Tk()
-    app = SimuladorGUI(root)
+    SimuladorGUI(root)
     root.mainloop()
