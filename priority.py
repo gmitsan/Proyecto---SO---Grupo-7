@@ -12,119 +12,61 @@ class Prioridades(AlgoritmoBase):
     - Desempate: orden de llegada y luego nombre del proceso.
     """
 
+
     def __init__(self, apropiativo: bool = False):
-        nombre = (
-            "Prioridades (Con desalojo)"
-            if apropiativo
-            else "Prioridades (Sin desalojo)"
-        )
-        super().__init__(nombre)
+        nombre = "Prioridades (Con desalojo)" if apropiativo else "Prioridades (Sin desalojo)"
+        super().__init__(nombre=nombre)
         self.apropiativo = apropiativo
 
     def simular(self, procesos: list[Proceso]) -> Resultado:
-        cola_procesos = self.copiar_y_ordenar(procesos)
-        if not cola_procesos:
-            return self.calcular_resultados([], [], 0)
+        cola = self.copiar_y_ordenar(procesos)
+        listos = []
+        terminados = []
+        gantt = []
+        reloj = 0
 
-        if self.apropiativo:
-            return self._simular_con_desalojo(cola_procesos)
-        return self._simular_sin_desalojo(cola_procesos)
-
-    def _simular_sin_desalojo(self, cola_procesos: list[Proceso]) -> Resultado:
-        tiempo = 0
-        pendientes = list(cola_procesos)
-        listos: list[Proceso] = []
-        terminados: list[Proceso] = []
-        gantt: list[tuple] = []
-
-        while len(terminados) < len(cola_procesos):
-            while pendientes and pendientes[0].llegada <= tiempo:
-                p = pendientes.pop(0)
+        while cola or listos:
+            # Agrega los procesos que ya llegaron
+            while cola and cola[0].llegada <= reloj:
+                p = cola.pop(0)
                 p.estado = Estado.LISTO
                 listos.append(p)
 
+            # Si no hay nadie listo, la CPU queda libre 1 unidad
             if not listos:
-                siguiente_llegada = pendientes[0].llegada
-                gantt.append(("LIBRE", tiempo, siguiente_llegada - tiempo))
-                tiempo = siguiente_llegada
-                continue
-
-            listos.sort(key=lambda p: (p.prioridad, p.llegada, p.nombre))
-            actual = listos.pop(0)
-
-            actual.estado = Estado.EJECUTANDO
-            if actual.inicio is None:
-                actual.inicio = tiempo
-
-            gantt.append((actual.nombre, tiempo, actual.duracion))
-            tiempo += actual.duracion
-            actual.restante = 0
-            actual.tf = tiempo
-            actual.estado = Estado.TERMINADO
-            terminados.append(actual)
-
-        terminados.sort(key=lambda p: (p.llegada, p.nombre))
-        return self.calcular_resultados(terminados, gantt, tiempo)
-
-    def _simular_con_desalojo(self, cola_procesos: list[Proceso]) -> Resultado:
-        tiempo = 0
-        pendientes = list(cola_procesos)
-        listos: list[Proceso] = []
-        terminados: list[Proceso] = []
-        gantt: list[tuple] = []
-
-        proceso_anterior = None
-        inicio_bloque = 0
-        duracion_bloque = 0
-
-        def cerrar_bloque():
-            if proceso_anterior is not None and duracion_bloque > 0:
-                gantt.append((proceso_anterior, inicio_bloque, duracion_bloque))
-
-        while len(terminados) < len(cola_procesos):
-            while pendientes and pendientes[0].llegada <= tiempo:
-                p = pendientes.pop(0)
-                p.estado = Estado.LISTO
-                listos.append(p)
-
-            if not listos:
-                if proceso_anterior != "LIBRE":
-                    cerrar_bloque()
-                    proceso_anterior = "LIBRE"
-                    inicio_bloque = tiempo
-                    duracion_bloque = 1
+                if gantt and gantt[-1][0] == "LIBRE":
+                    gantt[-1] = ("LIBRE", gantt[-1][1], gantt[-1][2] + 1)
                 else:
-                    duracion_bloque += 1
-                tiempo += 1
+                    gantt.append(("LIBRE", reloj, 1))
+                reloj += 1
                 continue
 
+            # Elige el de mayor prioridad (desempata por llegada y nombre)
             listos.sort(key=lambda p: (p.prioridad, p.llegada, p.nombre))
-            actual = listos[0]
+            p = listos[0]
 
-            if actual.inicio is None:
-                actual.inicio = tiempo
+            if p.inicio is None:
+                p.inicio = reloj
+            p.estado = Estado.EJECUTANDO
 
-            actual.estado = Estado.EJECUTANDO
+            # Con desalojo avanza 1; sin desalojo corre completo
+            paso = 1 if self.apropiativo else p.restante
 
-            if proceso_anterior != actual.nombre:
-                cerrar_bloque()
-                proceso_anterior = actual.nombre
-                inicio_bloque = tiempo
-                duracion_bloque = 1
+            if gantt and gantt[-1][0] == p.nombre:
+                gantt[-1] = (p.nombre, gantt[-1][1], gantt[-1][2] + paso)
             else:
-                duracion_bloque += 1
+                gantt.append((p.nombre, reloj, paso))
 
-            actual.restante -= 1
-            tiempo += 1
+            p.restante -= paso
+            reloj += paso
 
-            if actual.restante == 0:
+            if p.restante == 0:
                 listos.pop(0)
-                actual.tf = tiempo
-                actual.estado = Estado.TERMINADO
-                terminados.append(actual)
+                p.tf = reloj
+                p.estado = Estado.TERMINADO
+                terminados.append(p)
             else:
-                actual.estado = Estado.LISTO
+                p.estado = Estado.LISTO
 
-        cerrar_bloque()
         terminados.sort(key=lambda p: (p.llegada, p.nombre))
-        return self.calcular_resultados(terminados, gantt, tiempo)
+        return self.calcular_resultados(terminados, gantt, reloj)
