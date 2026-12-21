@@ -1,0 +1,6 @@
+[
+    {"nombre": "P1", "llegada": 2, "duracion": 5, "prioridad": 2},
+    {"nombre": "P2", "llegada": 4, "duracion": 1, "prioridad": 1},
+    {"nombre": "P3", "llegada": 5, "duracion": 4, "prioridad": 3},
+    {"nombre": "P4", "llegada": 16, "duracion": 3, "prioridad": 2}
+]
